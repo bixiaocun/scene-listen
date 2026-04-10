@@ -1,10 +1,10 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
 import ScenePair from './components/ScenePair'
 import RoundIndicator from './components/RoundIndicator'
 import SubtitleDisplay from './components/SubtitleDisplay'
 import PlaybackControls from './components/PlaybackControls'
 import Toast from './components/Toast'
-import scenes from './data/scenes'
+import { pickRandomPair } from './data/scenePairs'
 import useStoryGenerator from './hooks/useStoryGenerator'
 import useTTS from './hooks/useTTS'
 import usePlaybackLoop from './hooks/usePlaybackLoop'
@@ -12,7 +12,7 @@ import usePlaybackLoop from './hooks/usePlaybackLoop'
 const roundLabels = ['盲听', '盲听', '英文字幕', '中英对照']
 
 function App() {
-  const [currentScene, setCurrentScene] = useState(null)
+  const [currentPair, setCurrentPair] = useState(null)
   const [scenesCompleted, setScenesCompleted] = useState(0)
   const [correctCount, setCorrectCount] = useState(0)
   const [totalScore, setTotalScore] = useState(0)
@@ -32,31 +32,42 @@ function App() {
 
   const playback = usePlaybackLoop(story?.sentences, tts, handleRoundChange)
 
-  // 随机选场景
-  const pickRandomScene = useCallback(() => {
-    let next
-    do {
-      next = scenes[Math.floor(Math.random() * scenes.length)]
-    } while (next === currentScene && scenes.length > 1)
-    return next
-  }, [currentScene])
+  // playback 的最新引用 — 避免 async 回调里拿到捕获时的旧实例（旧 sentences）
+  const playbackRef = useRef(playback)
+  playbackRef.current = playback
+
+  // 切换场景时 pending 起一个 "新故事准备好就播放" 标记
+  const pendingPlayRef = useRef(false)
+
+  // 当新故事到位且已经进入 playing 状态，真正启动朗读
+  useEffect(() => {
+    if (pendingPlayRef.current && story && appState === 'playing') {
+      pendingPlayRef.current = false
+      playbackRef.current.startPlayback()
+    }
+  }, [story, appState])
 
   // 开始学习
   const handleStart = useCallback(async () => {
-    const scene = pickRandomScene()
-    setCurrentScene(scene)
+    const pair = pickRandomPair(currentPair?.id)
+    setCurrentPair(pair)
     setAppState('loading')
     setAnswered(false)
     setToast(null)
-    playback.reset()
+    tts.stop()
+    playbackRef.current.reset()
     scenePairKey.current += 1
+    pendingPlayRef.current = true
 
-    const result = await generateStory(scene.tag, scene.label_en)
+    const result = await generateStory(pair)
     if (result) {
       setAppState('playing')
-      setTimeout(() => playback.startPlayback(), 100)
+      // 真正的 startPlayback 交给 useEffect 在新 story 可用时触发，
+      // 避免这里拿到旧 playback 闭包（对应的是旧 sentences）
+    } else {
+      pendingPlayRef.current = false
     }
-  }, [pickRandomScene, generateStory, playback])
+  }, [currentPair, generateStory, tts])
 
   // 下一个场景
   const handleNext = useCallback(() => {
@@ -66,10 +77,8 @@ function App() {
 
   // 换一个场景
   const handleSwitch = useCallback(() => {
-    tts.stop()
-    playback.reset()
     handleStart()
-  }, [tts, playback, handleStart])
+  }, [handleStart])
 
   // 再听一遍
   const handleReplay = useCallback(() => {

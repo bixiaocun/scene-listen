@@ -4,10 +4,14 @@ import SceneCard from './SceneCard'
 // 各遍回答的得分
 const roundScoreMap = { 1: 3, 2: 2, 3: 1 }
 
-// 双图选择组件：展示两张细节不同的场景卡片
+// 双图选择组件：展示两张细节不同的场景图片
+// sceneA / sceneB: { image: string, label?: string }
 export default function ScenePair({ sceneA, sceneB, correctIndex, currentRound, onResult }) {
   const [selectedIndex, setSelectedIndex] = useState(null)
   const [showResult, setShowResult] = useState(false)
+  // 锁定答题时的遍数和分数，避免后续遍数推进时显示漂移
+  const [lockedRound, setLockedRound] = useState(null)
+  const [lockedScore, setLockedScore] = useState(0)
 
   // 第 1-3 遍可以答题，第 4 遍超时不可答
   const canAnswer = selectedIndex === null && !showResult && currentRound <= 3
@@ -18,6 +22,8 @@ export default function ScenePair({ sceneA, sceneB, correctIndex, currentRound, 
     setShowResult(true)
     const isCorrect = index === correctIndex
     const score = isCorrect ? (roundScoreMap[currentRound] || 0) : 0
+    setLockedRound(currentRound)
+    setLockedScore(score)
     onResult?.({ isCorrect, score, answeredAtRound: currentRound })
   }
 
@@ -42,7 +48,8 @@ export default function ScenePair({ sceneA, sceneB, correctIndex, currentRound, 
       <div className="grid grid-cols-2 gap-3">
         <div>
           <SceneCard
-            scene={sceneA}
+            image={sceneA?.image}
+            label={sceneA?.label}
             selected={selectedIndex === 0}
             correct={correctIndex === 0}
             showResult={showResult || isTimeout}
@@ -52,7 +59,8 @@ export default function ScenePair({ sceneA, sceneB, correctIndex, currentRound, 
         </div>
         <div>
           <SceneCard
-            scene={sceneB}
+            image={sceneB?.image}
+            label={sceneB?.label}
             selected={selectedIndex === 1}
             correct={correctIndex === 1}
             showResult={showResult || isTimeout}
@@ -71,7 +79,7 @@ export default function ScenePair({ sceneA, sceneB, correctIndex, currentRound, 
         }`}>
           {selectedIndex === correctIndex ? (
             <p className="text-green-600 dark:text-green-400 font-medium">
-              ✅ 正确！第 {currentRound} 遍答对 +{roundScoreMap[currentRound]} 分
+              ✅ 正确！第 {lockedRound} 遍答对 +{lockedScore} 分
             </p>
           ) : (
             <p className="text-red-500 dark:text-red-400 font-medium">
